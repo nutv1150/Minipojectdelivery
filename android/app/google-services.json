@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "318167287209",
+    "project_id": "flitter-features-nut",
+    "storage_bucket": "flitter-features-nut.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:318167287209:android:a203e1c3e6372efd43b0b8",
+        "android_client_info": {
+          "package_name": "com.example.flutter_features"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyARmsbL-ShZVoqj-6wOSUP6G__4Alhjgtw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
