@@ -86,21 +86,41 @@ class _RiderHomePageState extends State<RiderHomePage> {
             // Header
             Row(
               children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: Colors.teal.shade100,
-                  child: const Icon(Icons.motorcycle, color: Colors.teal),
+                GestureDetector(
+                  onTap: () => Navigator.pushNamed(context, '/profile'),
+                  child: CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.teal.shade100,
+                    backgroundImage: (user?.photoURL != null)
+                        ? NetworkImage(user!.photoURL!)
+                        : null,
+                    child: (user?.photoURL == null)
+                        ? const Icon(Icons.person, color: Colors.teal, size: 30)
+                        : null,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    user.displayName?.isNotEmpty == true
-                        ? 'สวัสดี, ${user.displayName}'
-                        : (user.email ?? 'Rider'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user?.displayName?.isNotEmpty == true
+                            ? 'สวัสดี, ${user!.displayName}'
+                            : (user?.email ?? 'ผู้ใช้'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        user?.email ?? '',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -211,26 +231,11 @@ class _RiderHomePageState extends State<RiderHomePage> {
                     onTap: () => Navigator.pushNamed(context, '/rider_jobs'),
                   ),
                   _Tile(
-                    icon: Icons.search,
-                    label: 'เปิดงานด้วย ID',
-                    color: Colors.orange,
-                    onTap: _openDetailByIdDialog,
-                  ),
-                  _Tile(
-                    icon: Icons.person,
-                    label: 'โปรไฟล์/ยานพาหนะ',
-                    color: Colors.pink,
+                    icon: Icons.inventory_2_outlined,
+                    label: 'งานที่รับมาแล้ว',
+                    color: Colors.deepPurple,
                     onTap: () =>
-                        Navigator.pushNamed(context, '/register_rider'),
-                  ),
-                  _Tile(
-                    icon: Icons.map,
-                    label: 'หน้าติดตาม (Track)',
-                    color: Colors.teal,
-                    onTap: () async {
-                      // ถ้าต้องการเปิดด้วย ID ให้ใช้ dialog เดียวกับข้างบน หรือกำหนดจากงานปัจจุบัน
-                      await _openDetailByIdDialog();
-                    },
+                        Navigator.pushNamed(context, '/rider_accepted_jobs'),
                   ),
                 ],
               ),

@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_features/pages/create_shipment.dart';
 import 'package:flutter_features/pages/map_picker.dart';
 import 'package:flutter_features/pages/my_shipments.dart';
+import 'package:flutter_features/pages/profile_page.dart';
+import 'package:flutter_features/pages/receiver_shipments.dart';
+import 'package:flutter_features/pages/receiver_shipments_list.dart';
 import 'package:flutter_features/pages/register_rider.dart';
 import 'package:flutter_features/pages/register_user.dart';
+import 'package:flutter_features/pages/rider_accepted_jobs.dart';
+import 'package:flutter_features/pages/rider_delivery_map.dart';
 import 'package:flutter_features/pages/rider_home.dart';
 import 'package:flutter_features/pages/rider_job_detail.dart';
 import 'package:flutter_features/pages/rider_jobs.dart';
+import 'package:flutter_features/pages/rider_preview_job.dart';
 import 'package:flutter_features/pages/sender_shipments.dart';
+import 'package:flutter_features/pages/shipments_map.dart';
 import 'package:flutter_features/pages/track_shipment.dart';
 import 'package:flutter_features/pages/user_home.dart';
 import 'firebase.dart';
@@ -43,11 +50,31 @@ class MyApp extends StatelessWidget {
         '/user_home': (_) => const UserHomePage(),
         '/rider_home': (_) => const RiderHomePage(),
         '/create_shipment': (_) => const CreateShipmentPage(),
-        '/sender_shipments': (_) => const SenderShipmentsPage(),
         '/track_shipment': (_) => const TrackShipmentPage(),
         '/rider_jobs': (_) => const RiderJobsPage(),
         '/rider_job_detail': (_) => const RiderJobDetailPage(),
         '/my_shipments': (_) => const MyShipmentsPage(),
+        '/shipments_map': (_) => const ShipmentsMapPage(),
+        '/receiver_shipments': (_) => const ReceiverShipmentsMapPage(),
+        '/rider_accepted_jobs': (_) => const RiderAcceptedJobsPage(),
+        '/profile': (context) => const ProfilePage(),
+        '/rider_preview_job': (context) {
+          final shipmentId =
+              ModalRoute.of(context)!.settings.arguments as String;
+          return RiderPreviewJobPage(shipmentId: shipmentId);
+        },
+        '/receiver_shipments': (context) => const ReceiverShipmentsListPage(),
+      },
+
+      // ✅ ส่วนนี้คือตัวจัดการ route ที่มี arguments
+      onGenerateRoute: (settings) {
+        if (settings.name == '/rider_delivery_map') {
+          final shipmentId = settings.arguments as String;
+          return MaterialPageRoute(
+            builder: (_) => RiderDeliveryMapPage(shipmentId: shipmentId),
+          );
+        }
+        return null;
       },
     );
   }

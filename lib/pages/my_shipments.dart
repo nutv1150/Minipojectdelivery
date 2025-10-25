@@ -14,7 +14,18 @@ class MyShipmentsPage extends StatelessWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('รายการ Shipment ของฉัน')),
+      appBar: AppBar(
+        title: const Text('รายการ Shipment ของฉัน'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.gps_fixed),
+            tooltip: 'ดูตำแหน่งไรเดอร์ทั้งหมด',
+            onPressed: () {
+              Navigator.pushNamed(context, '/shipments_map');
+            },
+          ),
+        ],
+      ),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('shipments')

@@ -7,11 +7,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:latlong2/latlong.dart';
 
-/// สถานะการจัดส่ง
-/// [1] รอไรเดอร์รับสินค้า
-/// [2] ไรเดอร์รับงาน (กำลังเดินทางมารับสินค้า)
-/// [3] ไรเดอร์รับสินค้าแล้วและกำลังจัดส่ง
-/// [4] จัดส่งสำเร็จ
 class ShipmentStatus {
   static const int waitingRider = 1;
   static const int riderAccepted = 2;
@@ -27,27 +22,20 @@ class CreateShipmentPage extends StatefulWidget {
 
 class _CreateShipmentPageState extends State<CreateShipmentPage> {
   final _form = GlobalKey<FormState>();
-
-  // ฟิลด์สำหรับผู้รับ
   final _receiverName = TextEditingController();
   final _receiverPhone = TextEditingController();
-  final _note = TextEditingController(); // โน้ต/รายละเอียดเพิ่มเติม
-
-  // ที่อยู่ (กำหนดได้ 2 จุด: ต้นทาง/ปลายทาง)
+  final _note = TextEditingController();
   final _senderAddress = TextEditingController();
   final _receiverAddress = TextEditingController();
 
   GeoPoint? _senderGeo;
   GeoPoint? _receiverGeo;
-
-  // รูปสินค้า
   File? _productImage;
-
   bool _loading = false;
 
-  // ==========================
-  // Utilities
-  // ==========================
+  Map<String, dynamic>? receiver;
+  String? selectedAddress;
+
   void _toast(String m, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(m), backgroundColor: error ? Colors.red : null),
@@ -62,16 +50,20 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
     if (x != null) setState(() => _productImage = File(x.path));
   }
 
-  /// เลือกพิกัดจากหน้าแผนที่ (ต้องมี route '/map_picker' ส่งกลับ LatLng)
   Future<void> _pickLocation({required bool forSender}) async {
-    final p = await Navigator.pushNamed(context, '/map_picker');
-    if (p is LatLng) {
+    final result = await Navigator.pushNamed(context, '/map_picker');
+    if (result is Map && result['gps'] is LatLng) {
+      final LatLng p = result['gps'];
+      final String address = result['address'] ?? 'ไม่ทราบชื่อสถานที่';
+      final g = GeoPoint(p.latitude, p.longitude);
+
       setState(() {
-        final g = GeoPoint(p.latitude, p.longitude);
         if (forSender) {
           _senderGeo = g;
+          _senderAddress.text = address;
         } else {
           _receiverGeo = g;
+          _receiverAddress.text = address;
         }
       });
       _toast('เลือกพิกัดเรียบร้อย');
@@ -80,15 +72,41 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
     }
   }
 
-  /// อัปโหลดไฟล์ขึ้น Supabase แล้วคืน public URL
+  Future<void> _findReceiver() async {
+    final phone = _receiverPhone.text.trim();
+    if (phone.isEmpty) {
+      _toast('กรุณากรอกเบอร์โทรผู้รับ', error: true);
+      return;
+    }
+
+    final q = await FirebaseFirestore.instance
+        .collection('users')
+        .where('phone', isEqualTo: phone)
+        .limit(1)
+        .get();
+
+    if (q.docs.isEmpty) {
+      _toast('ไม่พบผู้รับจากเบอร์นี้', error: true);
+      setState(() {
+        receiver = null;
+        selectedAddress = null;
+      });
+      return;
+    }
+
+    final doc = q.docs.first;
+    setState(() {
+      receiver = doc.data();
+      receiver!['id'] = doc.id; // ✅ เก็บ UID ของผู้รับ
+      selectedAddress = null;
+      _receiverName.text = receiver!['name'] ?? '';
+    });
+  }
+
   Future<String?> _uploadToSupabase(File file) async {
     try {
       final supabase = Supabase.instance.client;
-
-      // แนะนำให้ใช้ bucket ชื่อ 'user-uploads' หรือ 'shipments'
-      // ตั้งเป็น Public (หรือใช้ signed URL ก็ได้)
       const bucket = 'user-uploads';
-
       final uid = FirebaseAuth.instance.currentUser?.uid ?? 'anonymous';
       final path =
           'shipments/$uid/${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -104,9 +122,7 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
             ),
           );
 
-      // สร้าง public URL
-      final publicUrl = supabase.storage.from(bucket).getPublicUrl(path);
-      return publicUrl;
+      return supabase.storage.from(bucket).getPublicUrl(path);
     } catch (e) {
       _toast('อัปโหลดรูปไม่สำเร็จ: $e', error: true);
       return null;
@@ -121,7 +137,6 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
     }
 
     setState(() => _loading = true);
-
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid == null) {
@@ -129,48 +144,35 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
         return;
       }
 
-      // 1) อัปโหลดรูปสินค้าไป Supabase (ถ้ามี)
       String productImageUrl = '';
       if (_productImage != null) {
         final url = await _uploadToSupabase(_productImage!);
         if (url != null) productImageUrl = url;
       }
 
-      // 2) บันทึกเอกสารไป Firestore
       final ref = FirebaseFirestore.instance.collection('shipments').doc();
 
       await ref.set({
         'id': ref.id,
         'senderId': uid,
-
-        // ผู้รับ
+        'receiverId': receiver?['id'] ?? receiver?['uid'] ?? '', // ✅ แก้แล้ว
         'receiverName': _receiverName.text.trim(),
         'receiverPhone': _receiverPhone.text.trim(),
-
-        // ที่อยู่/พิกัด
+        'receiverAddress': selectedAddress ?? _receiverAddress.text.trim(),
         'senderAddress': _senderAddress.text.trim(),
-        'receiverAddress': _receiverAddress.text.trim(),
-        'senderLocation': _senderGeo, // GeoPoint
-        'receiverLocation': _receiverGeo, // GeoPoint
-        // รูปสินค้า
+        'senderLocation': _senderGeo,
+        'receiverLocation': _receiverGeo,
         'productImage': productImageUrl,
-
-        // สถานะเริ่มต้น
-        'status': ShipmentStatus.waitingRider, // 1
-        // จะเติมทีหลังโดยฝั่งไรเดอร์
+        'status': ShipmentStatus.waitingRider,
         'riderId': '',
         'currentRiderLocation': null,
-
-        // โน้ตเพิ่มเติม
         'note': _note.text.trim(),
-
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-      if (!mounted) return;
       _toast('สร้างรายการส่งสินค้าเรียบร้อย');
-      Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, true);
     } catch (e) {
       _toast('บันทึกไม่สำเร็จ: $e', error: true);
     } finally {
@@ -178,19 +180,6 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
     }
   }
 
-  @override
-  void dispose() {
-    _receiverName.dispose();
-    _receiverPhone.dispose();
-    _senderAddress.dispose();
-    _receiverAddress.dispose();
-    _note.dispose();
-    super.dispose();
-  }
-
-  // ==========================
-  // UI
-  // ==========================
   @override
   Widget build(BuildContext context) {
     const bg = Color(0xFFFFF2ED);
@@ -211,7 +200,6 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // รูปสินค้า
                 Center(
                   child: InkWell(
                     onTap: _pickProductImage,
@@ -237,13 +225,35 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
                 const Text(
                   'ข้อมูลผู้รับ',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
 
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _receiverPhone,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'เบอร์โทรผู้รับ',
+                          prefixIcon: Icon(Icons.phone),
+                        ),
+                        validator: (v) => (v == null || v.isEmpty)
+                            ? 'กรอกเบอร์โทรผู้รับ'
+                            : null,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.search),
+                      tooltip: 'ค้นหาผู้รับ',
+                      onPressed: _findReceiver,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 TextFormField(
                   controller: _receiverName,
                   decoration: const InputDecoration(
@@ -253,26 +263,74 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
                   validator: (v) =>
                       (v == null || v.isEmpty) ? 'กรอกชื่อผู้รับ' : null,
                 ),
-                const SizedBox(height: 10),
 
-                TextFormField(
-                  controller: _receiverPhone,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'เบอร์โทรผู้รับ',
-                    prefixIcon: Icon(Icons.phone),
+                if (receiver != null) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    value: selectedAddress,
+                    hint: const Text('เลือกที่อยู่ผู้รับ'),
+                    items:
+                        (() {
+                              final items = <Map<String, String>>[];
+                              if (receiver!['addressHome'] != null) {
+                                items.add({
+                                  'label': 'บ้าน',
+                                  'address': receiver!['addressHome'],
+                                });
+                              }
+                              if (receiver!['addressWork'] != null) {
+                                items.add({
+                                  'label': 'ที่ทำงาน',
+                                  'address': receiver!['addressWork'],
+                                });
+                              }
+                              return items;
+                            })()
+                            .map<DropdownMenuItem<String>>(
+                              (addr) => DropdownMenuItem<String>(
+                                value: addr['address'],
+                                child: Text(
+                                  '${addr['label']} - ${addr['address']}',
+                                ),
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (v) {
+                      setState(() {
+                        selectedAddress = v;
+                        _receiverAddress.text = v ?? '';
+                      });
+
+                      if (v != null && receiver != null) {
+                        GeoPoint? geo;
+                        if (v == receiver!['addressHome'] &&
+                            receiver!['gpsHome'] != null) {
+                          final gps = receiver!['gpsHome'];
+                          if (gps is GeoPoint) geo = gps;
+                        } else if (v == receiver!['addressWork'] &&
+                            receiver!['gpsWork'] != null) {
+                          final gps = receiver!['gpsWork'];
+                          if (gps is GeoPoint) geo = gps;
+                        }
+
+                        if (geo != null) {
+                          setState(() => _receiverGeo = geo);
+                          _toast('เลือกพิกัดปลายทางจากที่อยู่แล้ว');
+                        } else {
+                          _toast('ไม่พบพิกัดในข้อมูลผู้รับ', error: true);
+                        }
+                      }
+                    },
                   ),
-                  validator: (v) =>
-                      (v == null || v.isEmpty) ? 'กรอกเบอร์โทรผู้รับ' : null,
-                ),
-                const SizedBox(height: 16),
+                ],
+                const SizedBox(height: 20),
 
                 const Text(
                   'ต้นทาง',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
-
                 TextFormField(
                   controller: _senderAddress,
                   decoration: InputDecoration(
@@ -281,70 +339,21 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
                     suffixIcon: IconButton(
                       icon: const Icon(Icons.map),
                       onPressed: () => _pickLocation(forSender: true),
-                      tooltip: 'เลือกจากแผนที่',
                     ),
                   ),
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.gps_fixed,
-                      size: 18,
-                      color: Colors.black54,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _senderGeo == null
-                            ? 'ยังไม่เลือกพิกัดต้นทาง'
-                            : 'พิกัด: ${_senderGeo!.latitude.toStringAsFixed(6)}, ${_senderGeo!.longitude.toStringAsFixed(6)}',
-                        style: const TextStyle(color: Colors.black54),
-                      ),
-                    ),
-                  ],
+                Text(
+                  _senderGeo == null
+                      ? 'ยังไม่เลือกพิกัดต้นทาง'
+                      : 'พิกัด: ${_senderGeo!.latitude.toStringAsFixed(6)}, ${_senderGeo!.longitude.toStringAsFixed(6)}',
+                  style: const TextStyle(color: Colors.black54),
                 ),
                 const SizedBox(height: 16),
-
                 const Text(
-                  'ปลายทาง',
+                  'รายละเอียดเพิ่มเติม',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 8),
-
-                TextFormField(
-                  controller: _receiverAddress,
-                  decoration: InputDecoration(
-                    labelText: 'ที่อยู่ปลายทาง',
-                    prefixIcon: const Icon(Icons.location_on_outlined),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.map),
-                      onPressed: () => _pickLocation(forSender: false),
-                      tooltip: 'เลือกจากแผนที่',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.gps_fixed,
-                      size: 18,
-                      color: Colors.black54,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _receiverGeo == null
-                            ? 'ยังไม่เลือกพิกัดปลายทาง'
-                            : 'พิกัด: ${_receiverGeo!.latitude.toStringAsFixed(6)}, ${_receiverGeo!.longitude.toStringAsFixed(6)}',
-                        style: const TextStyle(color: Colors.black54),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
                 TextFormField(
                   controller: _note,
                   maxLines: 3,
@@ -355,7 +364,6 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
                   ),
                 ),
                 const SizedBox(height: 24),
-
                 SizedBox(
                   width: double.infinity,
                   height: 48,
@@ -378,7 +386,6 @@ class _CreateShipmentPageState extends State<CreateShipmentPage> {
                         : const Text('สร้างรายการส่งสินค้า'),
                   ),
                 ),
-                const SizedBox(height: 24),
               ],
             ),
           ),

@@ -44,6 +44,7 @@ dependencies:
   image_picker: ^1.1.2 # เลือกรูปโปรไฟล์/รถ
   firebase_storage: ^13.0.3
   supabase_flutter: ^2.10.3
+  geocoding: ^2.1.0
 
 dev_dependencies:
   flutter_test:

@@ -5,8 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/auth_service.dart';
 import '../services/supabase_service.dart';
-import 'package:latlong2/latlong.dart'; // ✅ เพิ่มบรรทัดนี้
-// ✅ เพิ่มไฟล์นี้
+import 'package:latlong2/latlong.dart';
 
 class RegisterRiderPage extends StatefulWidget {
   const RegisterRiderPage({super.key});
@@ -30,7 +29,7 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
 
   File? _riderPhoto;
   File? _vehiclePhoto;
-  LatLng? _picked; // ถ้าใช้แผนที่
+  LatLng? _picked;
   GeoPoint? _pickedGeo;
 
   void _toast(String m, {bool error = false}) =>
@@ -54,14 +53,19 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
     if (x != null) setState(() => _vehiclePhoto = File(x.path));
   }
 
-  /// ✅ เปิดหน้าเลือกพิกัด (ต้องมี route '/map_picker')
+  /// ✅ เปิดหน้าเลือกพิกัด + ดึงชื่อสถานที่จาก map_picker
   Future<void> _pickMap() async {
-    final p = await Navigator.pushNamed(context, '/map_picker');
-    if (p is LatLng) {
+    final result = await Navigator.pushNamed(context, '/map_picker');
+    if (result is Map) {
+      final LatLng p = result['gps'];
+      final String address = result['address'] ?? 'ไม่ทราบชื่อสถานที่';
+
       setState(() {
         _picked = p;
         _pickedGeo = GeoPoint(p.latitude, p.longitude);
+        _address.text = address; // ✅ ใส่ชื่อสถานที่อัตโนมัติ
       });
+
       _toast('เลือกพิกัดเรียบร้อย');
     } else {
       _toast('ยังไม่ได้เลือกพิกัด', error: true);
@@ -75,8 +79,8 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
     try {
       // ✅ สร้างผู้ใช้ใน Firebase Auth
       final cred = await AuthService.registerEmail(
-        email: _email.text,
-        password: _password.text,
+        email: _email.text.trim(),
+        password: _password.text.trim(),
       );
       final uid = cred.uid;
 
@@ -155,6 +159,7 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
   Widget build(BuildContext context) {
     const bg = Color(0xFFFFF2ED);
     const red = Color(0xFFE74C3C);
+
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
@@ -242,6 +247,7 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
                       (v == null || v.isEmpty) ? 'กรอกชื่อ' : null,
                 ),
                 const SizedBox(height: 10),
+
                 TextFormField(
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
@@ -250,6 +256,7 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
                       (v == null || v.isEmpty) ? 'กรอกอีเมล' : null,
                 ),
                 const SizedBox(height: 10),
+
                 TextFormField(
                   controller: _phone,
                   keyboardType: TextInputType.phone,
@@ -258,6 +265,7 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
                       (v == null || v.isEmpty) ? 'กรอกเบอร์โทรศัพท์' : null,
                 ),
                 const SizedBox(height: 10),
+
                 TextFormField(
                   controller: _password,
                   obscureText: _obscure1,
@@ -276,6 +284,7 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
                       : null,
                 ),
                 const SizedBox(height: 10),
+
                 TextFormField(
                   controller: _confirm,
                   obscureText: _obscure2,
@@ -302,10 +311,11 @@ class _RegisterRiderPageState extends State<RegisterRiderPage> {
                 ),
                 const SizedBox(height: 10),
 
+                // ✅ ช่องที่อยู่ (กรอกอัตโนมัติเมื่อเลือกพิกัด)
                 TextFormField(
                   controller: _address,
                   decoration: _dec(
-                    'ที่อยู่',
+                    'ที่อยู่ (จะกรอกให้อัตโนมัติเมื่อเลือกแผนที่)',
                     Icons.home,
                     suffix: IconButton(
                       icon: const Icon(Icons.map),

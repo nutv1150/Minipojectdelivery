@@ -21,11 +21,9 @@ class _RegisterUserPageState extends State<RegisterUserPage> {
   final _password = TextEditingController();
   final _confirm = TextEditingController();
 
-  // ── ที่อยู่ 2 จุด
   final _address1 = TextEditingController(); // บ้าน
   final _address2 = TextEditingController(); // ที่ทำงาน/ที่อยู่สำรอง
 
-  // พิกัดของแต่ละที่อยู่
   LatLng? _picked1;
   LatLng? _picked2;
   GeoPoint? _geo1;
@@ -50,17 +48,22 @@ class _RegisterUserPageState extends State<RegisterUserPage> {
     if (x != null) setState(() => _avatar = File(x.path));
   }
 
-  /// เลือกพิกัดจากหน้าแผนที่ แล้วเซ็ตกลับให้ช่องที่เลือก
+  /// ✅ เลือกพิกัดจากแผนที่ แล้วเอาชื่อสถานที่มาใส่อัตโนมัติ
   Future<void> _pickMap({required int index}) async {
-    final p = await Navigator.pushNamed(context, '/map_picker');
-    if (p is LatLng) {
+    final result = await Navigator.pushNamed(context, '/map_picker');
+    if (result is Map) {
+      final LatLng p = result['gps'];
+      final String address = result['address'] ?? 'ไม่ทราบชื่อสถานที่';
+
       setState(() {
         if (index == 1) {
           _picked1 = p;
           _geo1 = GeoPoint(p.latitude, p.longitude);
+          _address1.text = address; // ✅ ใส่ชื่อสถานที่อัตโนมัติ
         } else {
           _picked2 = p;
           _geo2 = GeoPoint(p.latitude, p.longitude);
+          _address2.text = address; // ✅ ใส่ชื่อสถานที่อัตโนมัติ
         }
       });
       _toast('เลือกพิกัดเรียบร้อย');
@@ -73,24 +76,24 @@ class _RegisterUserPageState extends State<RegisterUserPage> {
     if (!_form.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
-      // 1) สมัคร Firebase Auth
+      // สมัคร Firebase Auth
       final user = await AuthService.registerEmail(
         email: _email.text.trim(),
         password: _password.text.trim(),
       );
       final uid = user.uid;
 
-      // 2) อัปโหลดรูปโปรไฟล์ไป Supabase
+      // อัปโหลดรูปโปรไฟล์ไป Supabase
       String? photoUrl;
       if (_avatar != null) {
         photoUrl = await SupaService.uploadImage(
-          bucket: 'user-uploads', // ชื่อ bucket ของคุณ
+          bucket: 'user-uploads',
           path: 'users/$uid/profile.jpg',
           file: _avatar!,
         );
       }
 
-      // 3) บันทึกโปรไฟล์ + ที่อยู่ 2 จุด ลง Firestore
+      // บันทึกโปรไฟล์ลง Firestore
       await FirebaseFirestore.instance.collection('users').doc(uid).set({
         'uid': uid,
         'name': _name.text.trim(),
@@ -100,12 +103,10 @@ class _RegisterUserPageState extends State<RegisterUserPage> {
         'photoUrl': photoUrl ?? '',
         'vehiclePhotoUrl': '',
         'licensePlate': '',
-        // ที่อยู่ 2 จุด (เก็บเป็นฟิลด์แยกอ่านง่าย)
         'addressHome': _address1.text.trim(),
         'addressWork': _address2.text.trim(),
-        'gpsHome': _geo1, // GeoPoint? (อาจเป็น null ได้)
-        'gpsWork': _geo2, // GeoPoint? (อาจเป็น null ได้)
-        // ถ้าชอบแบบ array ก็ทำเป็น: 'addresses': [{'label':'home','address':...,'gps':...}, ...]
+        'gpsHome': _geo1,
+        'gpsWork': _geo2,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -248,7 +249,7 @@ class _RegisterUserPageState extends State<RegisterUserPage> {
                 ),
                 const SizedBox(height: 16),
 
-                // ── ที่อยู่ 1 (บ้าน)
+                // ✅ ที่อยู่ 1 (บ้าน)
                 TextFormField(
                   controller: _address1,
                   decoration: _dec(
@@ -275,7 +276,7 @@ class _RegisterUserPageState extends State<RegisterUserPage> {
                   ),
                 const SizedBox(height: 12),
 
-                // ── ที่อยู่ 2 (ที่ทำงาน/สำรอง) — ไม่บังคับ
+                // ✅ ที่อยู่ 2 (ทำงาน/สำรอง)
                 TextFormField(
                   controller: _address2,
                   decoration: _dec(

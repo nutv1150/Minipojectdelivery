@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class RiderJobDetailPage extends StatefulWidget {
   const RiderJobDetailPage({super.key});
@@ -15,48 +17,83 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
   late final String shipmentId =
       ModalRoute.of(context)!.settings.arguments as String;
 
+  final _picker = ImagePicker();
+  final _db = FirebaseFirestore.instance;
+  final supabase = Supabase.instance.client;
+
   StreamSubscription<Position>? _posSub;
   bool _sharing = false;
+  bool _uploading = false;
 
   String _statusText(int s) => switch (s) {
     1 => 'รอรับ',
-    2 => 'กำลังไปรับ',
+    2 => 'กำลังไปรับสินค้า',
     3 => 'กำลังจัดส่ง',
-    4 => 'สำเร็จ',
+    4 => 'จัดส่งสำเร็จ',
     _ => 'ไม่ทราบ',
   };
 
   @override
   void dispose() {
-    _stopShare();
+    print('🧹 dispose() - หยุดแชร์ตำแหน่ง');
+    _posSub?.cancel();
+    _posSub = null;
     super.dispose();
   }
 
+  // 📸 ถ่ายรูปจากกล้อง
+  Future<File?> _pickImage() async {
+    final x = await _picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    return x != null ? File(x.path) : null;
+  }
+
+  // ☁️ อัปโหลดรูปขึ้น Supabase แล้วคืน URL
+  Future<String?> _uploadPhoto(File img, String field) async {
+    try {
+      setState(() => _uploading = true);
+      final filename =
+          '$shipmentId-$field-${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final path = 'rider_photos/$filename';
+
+      await supabase.storage.from('user-uploads').upload(path, img);
+      final url = supabase.storage.from('user-uploads').getPublicUrl(path);
+      return url;
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('อัปโหลดรูปไม่สำเร็จ: $e')));
+      return null;
+    } finally {
+      setState(() => _uploading = false);
+    }
+  }
+
+  // 🧭 เริ่มแชร์ตำแหน่ง
   Future<void> _startShare() async {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        throw 'Location service ปิดอยู่';
-      }
+      if (!serviceEnabled) throw 'Location service ปิดอยู่';
+
       var perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied) {
         perm = await Geolocator.requestPermission();
-        if (perm == LocationPermission.denied) {
-          throw 'ไม่ได้รับอนุญาตตำแหน่ง';
-        }
+        if (perm == LocationPermission.denied) throw 'ไม่ได้รับอนุญาตตำแหน่ง';
       }
-      if (perm == LocationPermission.deniedForever) {
-        throw 'ถูกปฏิเสธถาวร';
-      }
+      if (perm == LocationPermission.deniedForever) throw 'ถูกปฏิเสธถาวร';
 
-      _posSub?.cancel();
+      _posSub
+          ?.cancel(); // 👈 ปิด stream เก่าก่อนเริ่มใหม่ (กัน error engine ซ้อน)
       _posSub =
           Geolocator.getPositionStream(
             locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 10, // อัปเดตทุก ~10 เมตร
+              accuracy: LocationAccuracy.bestForNavigation,
+              distanceFilter: 5, // แชร์ทุก 5 เมตร
             ),
           ).listen((pos) {
+            print('📍 ตำแหน่งใหม่: ${pos.latitude}, ${pos.longitude}');
             FirebaseFirestore.instance
                 .collection('shipments')
                 .doc(shipmentId)
@@ -67,9 +104,9 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
           });
 
       setState(() => _sharing = true);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('เริ่มแชร์ตำแหน่งแล้ว')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('เริ่มแชร์ตำแหน่งเรียลไทม์แล้ว ✅')),
+      );
     } catch (e) {
       ScaffoldMessenger.of(
         context,
@@ -78,29 +115,48 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
   }
 
   void _stopShare() {
+    print('🛑 หยุดแชร์ตำแหน่ง');
     _posSub?.cancel();
     _posSub = null;
-    if (_sharing) {
-      setState(() => _sharing = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('หยุดแชร์ตำแหน่งแล้ว')));
-    }
+    setState(() => _sharing = false);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('หยุดแชร์ตำแหน่งแล้ว 🛑')));
   }
 
+  // 🟢 อัปเดตสถานะ + แนบรูป
   Future<void> _updateStatus(int to) async {
-    final ref = FirebaseFirestore.instance
-        .collection('shipments')
-        .doc(shipmentId);
+    final ref = _db.collection('shipments').doc(shipmentId);
+    final field = 'photoStatus$to';
+
     try {
+      final img = await _pickImage();
+      String? url;
+      if (img != null) url = await _uploadPhoto(img, field);
+
       await ref.update({
         'status': to,
+        if (url != null) field: url,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('อัปเดตสถานะ: ${_statusText(to)}')),
+        SnackBar(content: Text('อัปเดตสถานะ: ${_statusText(to)} สำเร็จ')),
       );
-      if (to == 4) _stopShare(); // เสร็จงานแล้วหยุดแชร์
+
+      // ✅ เมื่อเข้าสถานะ 3: เปิดหน้า map ทันที (ไม่แทนหน้าเก่า)
+      if (to == 3) {
+        await _startShare(); // เริ่มแชร์เรียลไทม์
+        if (!mounted) return;
+        Navigator.pushNamed(
+          context,
+          '/rider_delivery_map',
+          arguments: shipmentId,
+        );
+      }
+
+      // ✅ หยุดแชร์เมื่อเสร็จงาน
+      if (to == 4) _stopShare();
     } catch (e) {
       ScaffoldMessenger.of(
         context,
@@ -110,9 +166,7 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ref = FirebaseFirestore.instance
-        .collection('shipments')
-        .doc(shipmentId);
+    final ref = _db.collection('shipments').doc(shipmentId);
 
     return Scaffold(
       appBar: AppBar(
@@ -138,6 +192,7 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
           if (!snap.hasData || !snap.data!.exists) {
             return const Center(child: CircularProgressIndicator());
           }
+
           final d = snap.data!.data()!;
           final status = (d['status'] ?? 0) as int;
           final receiverName = (d['receiverName'] ?? '') as String;
@@ -145,6 +200,10 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
           final senderAddress = (d['senderAddress'] ?? '') as String;
           final receiverAddress = (d['receiverAddress'] ?? '') as String;
           final productImage = (d['productImage'] ?? '') as String;
+
+          bool hasPhoto(int s) =>
+              d['photoStatus$s'] != null &&
+              (d['photoStatus$s'] as String).isNotEmpty;
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -185,36 +244,56 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
               _L('ถึง (ผู้รับ)', receiverAddress),
               const SizedBox(height: 16),
 
-              // แชร์ตำแหน่ง
-              SwitchListTile.adaptive(
-                value: _sharing,
-                onChanged: (v) => v ? _startShare() : _stopShare(),
-                title: const Text('แชร์ตำแหน่งแบบเรียลไทม์'),
-                subtitle: const Text('อัปเดตตำแหน่งให้ผู้ส่งเห็นบนแผนที่'),
-              ),
-              const SizedBox(height: 8),
+              if (_uploading)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(8.0),
+                    child: CircularProgressIndicator(),
+                  ),
+                ),
 
-              // ปุ่มอัปเดตสถานะ
+              const Divider(height: 24),
+              // ✅ ปุ่มเปิดแผนที่
+              if (status >= 3 && status < 4)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.map),
+                    label: const Text('เปิดแผนที่ (เรียลไทม์)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.orange,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: () {
+                      Navigator.pushNamed(
+                        context,
+                        '/rider_delivery_map',
+                        arguments: shipmentId,
+                      );
+                    },
+                  ),
+                ),
+
+              // ✅ ปุ่มเฉพาะสถานะที่ยังไม่มีรูป
               if (status < 4) ...[
-                if (status <= 2)
+                if (!hasPhoto(2))
                   _ActionButton(
-                    label: status == 2
-                        ? 'ไปรับสินค้าอยู่แล้ว'
-                        : 'เริ่มไปรับสินค้า',
+                    label: 'สถานะ 2: กำลังไปรับสินค้า',
                     color: Colors.blue,
                     onTap: () => _updateStatus(2),
                   ),
-                if (status <= 3)
+                if (hasPhoto(2) && !hasPhoto(3))
                   _ActionButton(
-                    label: 'รับสินค้าแล้ว',
+                    label: 'สถานะ 3: รับสินค้าแล้ว / กำลังจัดส่ง',
                     color: Colors.teal,
                     onTap: () => _updateStatus(3),
                   ),
-                _ActionButton(
-                  label: 'ส่งสำเร็จ',
-                  color: Colors.green,
-                  onTap: () => _updateStatus(4),
-                ),
+                if (hasPhoto(3) && !hasPhoto(4))
+                  _ActionButton(
+                    label: 'สถานะ 4: จัดส่งสำเร็จ',
+                    color: Colors.green,
+                    onTap: () => _updateStatus(4),
+                  ),
               ] else
                 const Center(
                   child: Chip(
@@ -222,6 +301,33 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
                     backgroundColor: Color(0xFFE8F5E9),
                   ),
                 ),
+
+              const SizedBox(height: 24),
+
+              // ✅ แสดงรูปสถานะที่มีอยู่เท่านั้น
+              for (int i in [2, 3, 4])
+                if (hasPhoto(i))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'รูปสถานะ ${_statusText(i)}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(
+                            d['photoStatus$i'],
+                            height: 160,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
             ],
           );
         },
@@ -230,6 +336,7 @@ class _RiderJobDetailPageState extends State<RiderJobDetailPage> {
   }
 }
 
+// 🔹 ตัวช่วยแสดง label-value
 class _L extends StatelessWidget {
   final String k;
   final String v;
@@ -253,6 +360,7 @@ class _L extends StatelessWidget {
   }
 }
 
+// 🔹 ปุ่มกดสถานะ
 class _ActionButton extends StatelessWidget {
   final String label;
   final Color color;

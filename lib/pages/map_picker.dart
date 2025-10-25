@@ -3,11 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:geocoding/geocoding.dart';
 
-/// 🔑 Longdo API Key (มีคีย์ค่อยสลับไปใช้ได้จากเมนู)
-const String kLongdoApiKey = '5e5d1df7fa353a596ab50728a554578f';
-
-enum MapProvider { longdo, osm }
+/// 🔑 ใส่ MapTiler API key ของคุณที่นี่
+const String kMapTilerKey = 'bIEb89hLc1C1ElJOC4u7';
 
 class MapPickerPage extends StatefulWidget {
   const MapPickerPage({super.key});
@@ -22,9 +21,7 @@ class _MapPickerPageState extends State<MapPickerPage> {
   static const LatLng _initial = LatLng(13.7563, 100.5018); // กรุงเทพ
   LatLng _center = _initial;
   LatLng? _picked;
-
-  // 👉 เริ่มด้วย OSM เพื่อให้ “ไม่เทา” แน่นอน
-  MapProvider _provider = MapProvider.osm;
+  String? _pickedAddress;
 
   @override
   void initState() {
@@ -38,26 +35,13 @@ class _MapPickerPageState extends State<MapPickerPage> {
       appBar: AppBar(
         title: const Text('เลือกพิกัดบนแผนที่'),
         actions: [
-          // สลับ Provider ได้จากเมนู (OSM / Longdo)
-          PopupMenuButton<MapProvider>(
-            initialValue: _provider,
-            onSelected: (v) => setState(() => _provider = v),
-            itemBuilder: (ctx) => [
-              const PopupMenuItem(
-                value: MapProvider.osm,
-                child: Text('ใช้ OSM (แนะนำถ้าขึ้นจอเทา)'),
-              ),
-              const PopupMenuItem(
-                value: MapProvider.longdo,
-                child: Text('ใช้ Longdo Map'),
-              ),
-            ],
-            icon: const Icon(Icons.layers),
-          ),
           TextButton(
             onPressed: _picked == null
                 ? null
-                : () => Navigator.pop(context, _picked),
+                : () => Navigator.pop(context, {
+                    'gps': _picked,
+                    'address': _pickedAddress ?? 'ไม่ทราบชื่อสถานที่',
+                  }),
             child: const Text('ยืนยันพิกัด'),
           ),
         ],
@@ -69,13 +53,32 @@ class _MapPickerPageState extends State<MapPickerPage> {
             options: MapOptions(
               initialCenter: _center,
               initialZoom: 14.0,
-              onTap: (tapPos, latLng) {
-                setState(() => _picked = latLng);
+              onTap: (tapPos, latLng) async {
+                setState(() {
+                  _picked = latLng;
+                  _pickedAddress = null;
+                });
                 log('picked: ${latLng.latitude}, ${latLng.longitude}');
+
+                // ✅ Reverse geocode หาชื่อสถานที่
+                try {
+                  final placemarks = await placemarkFromCoordinates(
+                    latLng.latitude,
+                    latLng.longitude,
+                  );
+                  if (placemarks.isNotEmpty) {
+                    final p = placemarks.first;
+                    final name =
+                        '${p.name ?? ''} ${p.subLocality ?? ''} ${p.locality ?? ''} ${p.administrativeArea ?? ''}';
+                    setState(() => _pickedAddress = name.trim());
+                  }
+                } catch (e) {
+                  log('Reverse geocode error: $e');
+                }
               },
             ),
             children: [
-              _buildTileLayer(), // ⬅️ ใช้ provider ที่เลือก
+              _buildMapTilerLayer(), // ✅ ใช้ MapTiler
               if (_picked != null)
                 MarkerLayer(
                   markers: [
@@ -131,12 +134,24 @@ class _MapPickerPageState extends State<MapPickerPage> {
               right: 0,
               bottom: 0,
               child: Container(
-                color: Colors.black.withOpacity(0.5),
+                color: Colors.black.withOpacity(0.6),
                 padding: const EdgeInsets.all(8),
-                child: Text(
-                  'พิกัด: ${_picked!.latitude.toStringAsFixed(6)}, ${_picked!.longitude.toStringAsFixed(6)}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white),
+                child: Column(
+                  children: [
+                    Text(
+                      _pickedAddress ?? 'กำลังดึงชื่อสถานที่...',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      '(${_picked!.latitude.toStringAsFixed(6)}, ${_picked!.longitude.toStringAsFixed(6)})',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -145,30 +160,23 @@ class _MapPickerPageState extends State<MapPickerPage> {
     );
   }
 
-  /// แยกสร้าง TileLayer ตาม provider ที่เลือก
-  TileLayer _buildTileLayer() {
-    if (_provider == MapProvider.longdo && kLongdoApiKey.isNotEmpty) {
-      // ✅ Longdo (ต้องมีคีย์ และอินเทอร์เน็ต)
+  /// ✅ ใช้ MapTiler tiles
+  TileLayer _buildMapTilerLayer() {
+    if (kMapTilerKey.isEmpty) {
+      // fallback ถ้าไม่มี key
       return TileLayer(
-        urlTemplate:
-            'https://tile.longdo.com/maptile.php?key=$kLongdoApiKey&z={z}&x={x}&y={y}&layer=smart',
+        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
         tileProvider: NetworkTileProvider(
-          headers: {
-            'User-Agent': 'flutter_features/1.0 (contact: tun543422@gmail.com)',
-          },
+          headers: {'User-Agent': 'flutter_features/1.0'},
         ),
       );
     }
 
-    // ✅ OSM (ฟรี เสถียร ใช้เป็น fallback)
     return TileLayer(
-      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      tileProvider: NetworkTileProvider(
-        headers: {
-          // ใส่ UA กันโดนบล็อก
-          'User-Agent': 'flutter_features/1.0 (contact: tun543422@gmail.com)',
-        },
-      ),
+      urlTemplate:
+          'https://api.maptiler.com/maps/streets/{z}/{x}/{y}.png?key=$kMapTilerKey',
+      tileProvider: NetworkTileProvider(),
+      userAgentPackageName: 'flutter_features/1.0',
     );
   }
 
@@ -185,6 +193,18 @@ class _MapPickerPageState extends State<MapPickerPage> {
         _picked = here;
       });
       _map.move(here, 17);
+
+      // ✅ ดึงชื่อสถานที่อัตโนมัติ
+      final placemarks = await placemarkFromCoordinates(
+        here.latitude,
+        here.longitude,
+      );
+      if (placemarks.isNotEmpty) {
+        final p = placemarks.first;
+        final name =
+            '${p.name ?? ''} ${p.subLocality ?? ''} ${p.locality ?? ''} ${p.administrativeArea ?? ''}';
+        setState(() => _pickedAddress = name.trim());
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(

@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../utils/shipment_status.dart';
 
 class TrackShipmentPage extends StatelessWidget {
+  final _mapTilerKey = 'bIEb89hLc1C1ElJOC4u7';
   const TrackShipmentPage({super.key});
 
   @override
@@ -95,8 +96,8 @@ class TrackShipmentPage extends StatelessWidget {
                   children: [
                     TileLayer(
                       urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.example.app',
+                          'https://api.maptiler.com/maps/streets/{z}/{x}/{y}.png?key=$_mapTilerKey',
+                      userAgentPackageName: 'com.flutter_features',
                     ),
                     if (markers.isNotEmpty) MarkerLayer(markers: markers),
                   ],

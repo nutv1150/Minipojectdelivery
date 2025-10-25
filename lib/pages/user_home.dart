@@ -13,40 +13,6 @@ class UserHomePage extends StatelessWidget {
     }
   }
 
-  Future<void> _gotoTrackDialog(BuildContext context) async {
-    final idCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('ติดตามพัสดุ'),
-        content: TextField(
-          controller: idCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Shipment ID',
-            hintText: 'กรอกรหัสเอกสารใน Firestore',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('ยกเลิก'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('ติดตาม'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && idCtrl.text.trim().isNotEmpty && context.mounted) {
-      Navigator.pushNamed(
-        context,
-        '/track_shipment',
-        arguments: idCtrl.text.trim(),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -69,25 +35,46 @@ class UserHomePage extends StatelessWidget {
             // header
             Row(
               children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: Colors.teal.shade100,
-                  child: const Icon(Icons.person, color: Colors.teal),
+                GestureDetector(
+                  onTap: () => Navigator.pushNamed(context, '/profile'),
+                  child: CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.teal.shade100,
+                    backgroundImage: (user?.photoURL != null)
+                        ? NetworkImage(user!.photoURL!)
+                        : null,
+                    child: (user?.photoURL == null)
+                        ? const Icon(Icons.person, color: Colors.teal, size: 30)
+                        : null,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    user?.displayName?.isNotEmpty == true
-                        ? 'สวัสดี, ${user!.displayName}'
-                        : (user?.email ?? 'ผู้ใช้'),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user?.displayName?.isNotEmpty == true
+                            ? 'สวัสดี, ${user!.displayName}'
+                            : (user?.email ?? 'ผู้ใช้'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        user?.email ?? '',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
+
             const SizedBox(height: 16),
 
             Expanded(
@@ -112,24 +99,16 @@ class UserHomePage extends StatelessWidget {
                     color: Colors.deepPurple,
                     onTap: () => Navigator.pushNamed(context, '/my_shipments'),
                   ),
+
+                  // 🔧 แก้เฉพาะตรงนี้ — เปลี่ยนจาก dialog เป็นหน้าใหม่
                   _HomeTile(
-                    icon: Icons.map_outlined,
-                    label: 'เลือกพิกัด',
-                    color: Colors.teal,
-                    onTap: () => Navigator.pushNamed(context, '/map_picker'),
-                  ),
-                  _HomeTile(
-                    icon: Icons.search,
-                    label: 'ติดตามพัสดุ',
+                    icon: Icons.local_shipping_outlined,
+                    label: 'ติดตามพัสดุของฉัน',
                     color: Colors.orange,
-                    onTap: () => _gotoTrackDialog(context),
+                    onTap: () =>
+                        Navigator.pushNamed(context, '/receiver_shipments'),
                   ),
-                  _HomeTile(
-                    icon: Icons.person_pin_circle_outlined,
-                    label: 'โปรไฟล์/ที่อยู่',
-                    color: Colors.pink,
-                    onTap: () => Navigator.pushNamed(context, '/register_user'),
-                  ),
+
                   _HomeTile(
                     icon: Icons.logout,
                     label: 'ออกจากระบบ',
